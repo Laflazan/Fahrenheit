@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>🔥 Fahrenheit - Live Dashboard</title>
+
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@latest/ol.css">
+  <script src="https://cdn.jsdelivr.net/npm/ol@latest/dist/ol.js"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+
+  <style>
+    /* === GENEL === */
+    html, body {
+      margin:0; padding:0;
+      height:100%; width:100%;
+      font-family:"Inter",sans-serif;
+      color:#fff; overflow:hidden;
+      background: var(--bg, radial-gradient(circle at 20% 30%, #0f172a, #020617));
+      transition: background 0.4s ease;
+    }
+    #map { height:100vh; width:100vw; }
+
+    /* === ÜST BAR === */
+    .topbar {
+      position:absolute; top:0; left:0; right:0;
+      height:55px; display:flex; justify-content:space-between; align-items:center;
+      padding:0 24px; backdrop-filter:blur(12px);
+      background:rgba(17,25,40,.75);
+      border-bottom:1px solid rgba(255,255,255,.08);
+      z-index:1000;
+    }
+    .brand { font-weight:600; font-size:18px; color:#facc15; display:flex; align-items:center; gap:8px;}
+    .brand svg { width:22px; height:22px; fill:#facc15; }
+    .clock { font-size:14px; color:#94a3b8; }
+
+    /* === KONTROLLER === */
+    .controls {
+      display:flex; align-items:center; gap:12px;
+    }
+    .btn {
+      background:rgba(255,255,255,0.08);
+      border:1px solid rgba(255,255,255,0.15);
+      color:#f8fafc;
+      padding:6px 10px;
+      border-radius:8px;
+      cursor:pointer;
+      font-size:13px;
+      backdrop-filter:blur(6px);
+      transition: all 0.2s;
+    }
+    .btn:hover { background:rgba(255,255,255,0.15); }
+
+    /* === SAĞ PANEL === */
+    .panel{
+      position:absolute; top:70px; right:20px; width:300px;
+      background:rgba(17,25,40,.85); backdrop-filter:blur(10px);
+      border-radius:16px; box-shadow:0 4px 30px rgba(0,0,0,.4);
+      padding:18px 20px; z-index:900; border:1px solid rgba(255,255,255,.06);
+    }
+    .panel h3{ margin:0 0 8px; font-size:15px; color:#facc15; font-weight:600;}
+    .section{ margin-bottom:18px; }
+    .info-line{ display:flex; justify-content:space-between; font-size:13px; color:#cbd5e1; margin-bottom:4px; }
+    .list-item{ display:flex; align-items:center; gap:8px; margin:5px 0; font-size:13px; color:#e2e8f0;}
+    .dot{ width:10px; height:10px; border-radius:50%; }
+    .active{ background:#22c55e; } .danger{ background:#ef4444; } .rest{ background:#9ca3af; } .drone{ background:#38bdf8; }
+    .slider{ width:100%; accent-color:#facc15; }
+
+    /* === TOOLTIP === */
+    .ol-tooltip {
+      position: absolute;
+      background: rgba(17,25,40,.9);
+      color: #fff;
+      padding: 4px 8px;
+      border-radius: 8px;
+      white-space: nowrap;
+      font-size: 12px;
+      border: 1px solid rgba(255,255,255,.1);
+    }
+    .ol-tooltip:after {
+      content: "";
+      border-top: 6px solid rgba(17,25,40,.9);
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      position: absolute;
+      bottom: -6px;
+      left: calc(50% - 6px);
+    }
+
+    /* === LIGHT MODE === */
+    body.light {
+      --bg: radial-gradient(circle at 20% 30%, #f1f5f9, #cbd5e1);
+      color:#0f172a;
+    }
+    body.light .topbar, body.light .panel {
+      background: rgba(255,255,255,0.85);
+      color:#0f172a;
+      border-color: rgba(0,0,0,0.1);
+    }
+    body.light .btn { background:rgba(0,0,0,0.05); color:#111827; border-color:rgba(0,0,0,0.1);}
+    body.light .btn:hover { background:rgba(0,0,0,0.1); }
+
+    /* === NOTIFICATIONS === */
+    .notifications-container {
+      position: absolute;
+      top: 70px;
+      left: 20px;
+      width: 350px;
+      max-height: 400px;
+      overflow-y: auto;
+      z-index: 950;
+      pointer-events: none;
+    }
+    .notification {
+      background: rgba(239, 68, 68, 0.95);
+      backdrop-filter: blur(10px);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+      animation: slideIn 0.3s ease-out;
+      pointer-events: auto;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .notification:hover {
+      background: rgba(239, 68, 68, 1);
+      transform: translateX(5px);
+    }
+    .notification.warning {
+      background: rgba(251, 146, 60, 0.95);
+    }
+    .notification.warning:hover {
+      background: rgba(251, 146, 60, 1);
+    }
+    .notification.info {
+      background: rgba(59, 130, 246, 0.95);
+    }
+    .notification.info:hover {
+      background: rgba(59, 130, 246, 1);
+    }
+    .notification-title {
+      font-weight: 600;
+      font-size: 13px;
+      color: #fff;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .notification-icon {
+      font-size: 16px;
+    }
+    .notification-body {
+      font-size: 12px;
+      color: #fee;
+      line-height: 1.4;
+      white-space: pre-line;
+    }
+    .notification-time {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.7);
+      margin-top: 6px;
+    }
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateX(-20px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+    body.light .notification {
+      color: #0f172a;
+    }
+    body.light .notification-body {
+      color: rgba(15, 23, 42, 0.8);
+    }
+  </style>
+</head>
+<body>
+
+<!-- === ÜST BAR === -->
+<div class="topbar">
+  <div class="brand">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zm0 8l10 5-10 5L2 15l10-5z"/></svg>
+    Fahrenheit Gösterge Paenli
+  </div>
+  <div class="controls">
+    <select id="layerSelect" class="btn">
+      <option value="osm">🗺️ Harita</option>
+      <option value="satellite">🛰️ Uydu</option>
+      <option value="topo">🌄 Topo</option>
+    </select>
+    <button id="modeToggle" class="btn">🌙 Gece</button>
+    <button id="simulateBtn" class="btn">🔥 Simülasyon</button>
+    <div class="clock" id="clock">--:--:--</div>
+  </div>
+</div>
+
+<!-- === NOTIFICATIONS === -->
+<div class="notifications-container" id="notifications"></div>
+
+<!-- === SAĞ PANEL === -->
+<div class="panel">
+  <div class="section">
+    <h3>💨 Rüzgar</h3>
+    <div class="info-line"><span>Yön:</span><span id="wind-dir">-</span></div>
+    <div class="info-line"><span>Hız:</span><span id="wind-speed">-</span></div>
+  </div>
+  <div class="section">
+    <h3>📡 Mesh Ağ Durumu</h3>
+    <div class="info-line"><span>Bağlantılar:</span><span id="mesh-count">0</span></div>
+    <div class="info-line"><span>Aktif:</span><span id="mesh-active">0</span></div>
+  </div>
+  <div class="section">
+    <h3>🔥 Yangın İndeksi</h3>
+    <div class="info-line"><span>FWI:</span><span id="fwi-value">-</span></div>
+    <div class="info-line"><span>Sınıf:</span><span id="fwi-class">-</span></div>
+    <div class="info-line"><span>Eğim:</span><span id="slope-value">-</span></div>
+  </div>
+  <div class="section">
+    <h3>📊 Yangın Analizi</h3>
+    <div class="info-line"><span>Merkez:</span><span id="analysis-center">-</span></div>
+    <div class="info-line"><span>Yarıçap:</span><span id="analysis-radius">-</span></div>
+    <div class="info-line"><span>Arama Çapı:</span><span id="analysis-searchradius">-</span></div>
+    <div class="info-line"><span>Aday Sayısı:</span><span id="analysis-candidate-count">-</span></div>
+    <div class="info-line"><span>Aday Hücre:</span><span id="analysis-bestcell">-</span></div>
+  </div>
+  <div class="section">
+    <h3>🧪 Simülasyon</h3>
+    <div class="info-line"><span>Durum:</span><span id="sim-status">Hazır</span></div>
+    <div class="info-line"><span>Saat:</span><span id="sim-hour">0</span></div>
+    <input type="range" id="sim-slider" class="slider" min="0" max="0" value="0" step="1" disabled>
+  </div>
+  <div class="section">
+    <h3>👨‍🚒 İtfaiyeciler</h3>
+    <div id="team"></div>
+  </div>
+  <div class="section">
+    <h3>🚁 Dronelar</h3>
+    <div id="drones"></div>
+  </div>
+</div>
+
+<div id="map"></div>
+
+<script>
+const { Map, View, layer, source, geom, Feature, style } = ol;
+const API_URL = "http://localhost:5000";
+const socket = io(API_URL, { transports: ["websocket"] });
+
+let currentFireArea = [];
+let environmentData = null;
+let lastEnvironmentFetch = 0;
+let forecastGroups = [];
+let simInProgress = false;
+let windDeg = 0;
+let windSpeed = 2.5;
+let notificationQueue = [];
+let notificationInterval = null;
+let locationName = "Denizli, Türkiye";
+let dangerMarkerSource = null;
+let dangerMarkerLayer = null;
+let fireAnalysisData = null;
+let suppressAutoAnalysis = false;
+let forecastPlaybackTimer = null;
+let forecastAutoPlay = false;
+
+const DEGREE_TO_KM = 111.139;
+const FORECAST_PLAYBACK_INTERVAL = 2000;
+
+// Fixed alert location: 37°41'24.6"N 29°05'04.9"E
+function getAlertLocation(baseLat, baseLon) {
+  return {
+    lat: 37.690183,
+    lon: 29.084694
+  };
+}
+
+// Notification System
+function showNotification(title, message, type = 'danger', icon = '⚠️', location = null) {
+  const container = document.getElementById("notifications");
+  const notification = document.createElement("div");
+  notification.className = `notification ${type}`;
+
+  const now = new Date().toLocaleTimeString("tr-TR", { hour12: false });
+
+  notification.innerHTML = `
+    <div class="notification-title">
+      <span class="notification-icon">${icon}</span>
+      <span>${title}</span>
+    </div>
+    <div class="notification-body">${message}</div>
+    <div class="notification-time">${now}</div>
+  `;
+
+  // Click to navigate to location
+  notification.addEventListener("click", () => {
+    if (location && location.lat && location.lon) {
+      // Pan and zoom to location
+      const view = map.getView();
+      view.animate({
+        center: ol.proj.fromLonLat([location.lon, location.lat]),
+        zoom: 14,
+        duration: 1000
+      });
+
+      // Show blinking danger marker
+      showDangerMarker(location.lat, location.lon);
+    }
+
+    // Dismiss notification
+    notification.style.opacity = "0";
+    notification.style.transform = "translateX(-30px)";
+    setTimeout(() => notification.remove(), 300);
+  });
+
+  container.insertBefore(notification, container.firstChild);
+
+  // Auto-dismiss after 8 seconds
+  setTimeout(() => {
+    if (notification.parentElement) {
+      notification.style.opacity = "0";
+      notification.style.transform = "translateX(-30px)";
+      setTimeout(() => notification.remove(), 300);
+    }
+  }, 8000);
+}
+
+let dangerBlinkInterval = null;
+
+function showDangerMarker(lat, lon) {
+  // Remove existing danger marker layer if any
+  if (dangerMarkerLayer) {
+    if (dangerBlinkInterval) {
+      clearInterval(dangerBlinkInterval);
+    }
+    map.removeLayer(dangerMarkerLayer);
+  }
+
+  // Create new marker source and layer
+  dangerMarkerSource = new source.Vector();
+  dangerMarkerLayer = new layer.Vector({ source: dangerMarkerSource });
+  map.addLayer(dangerMarkerLayer);
+
+  const point = new geom.Point(ol.proj.fromLonLat([lon, lat]));
+  const feature = new Feature(point);
+
+  // Expanding, shrinking, and blinking dot animation
+  let radius = 12;
+  let opacity = 1;
+  let growing = true;
+  const minRadius = 8;
+  const maxRadius = 28;
+
+  const animate = () => {
+    // Expand and shrink
+    if (growing) {
+      radius += 0.5;
+      if (radius >= maxRadius) {
+        growing = false;
+      }
+    } else {
+      radius -= 0.5;
+      if (radius <= minRadius) {
+        growing = true;
+      }
+    }
+
+    // Blink effect - opacity oscillates
+    const progress = (radius - minRadius) / (maxRadius - minRadius);
+    opacity = 0.4 + Math.sin(progress * Math.PI) * 0.6; // Smooth blink 0.4 to 1.0
+
+    feature.setStyle(new style.Style({
+      image: new style.Circle({
+        radius: radius,
+        fill: new style.Fill({ color: `rgba(239, 68, 68, ${opacity * 0.5})` }),
+        stroke: new style.Stroke({
+          color: `rgba(220, 38, 38, ${opacity})`,
+          width: 3
+        })
+      })
+    }));
+
+    map.render();
+  };
+
+  dangerMarkerSource.addFeature(feature);
+
+  // Start expanding/shrinking/blinking animation - persist indefinitely
+  dangerBlinkInterval = setInterval(animate, 30);
+}
+
+function generateWeatherAnomalies(weatherData, location) {
+  const anomalies = [];
+
+  if (!weatherData || !weatherData.summary) return anomalies;
+
+  const summary = weatherData.summary;
+  const temp = summary.temperature_2m;
+  const wind = summary.wind_speed_10m;
+  const humidity = summary.relative_humidity_2m;
+
+  // Temperature anomaly (based on typical range)
+  if (temp > 35) {
+    const change = ((temp - 20) / 20 * 100).toFixed(1);
+    anomalies.push({
+      title: "Anormal Sıcaklık Tespit Edildi",
+      message: `Anormal sıcaklık değişimi tespit edildi +${change}%\n${locationName}`,
+      type: "danger",
+      icon: "🌡️",
+      location: location
+    });
+  }
+
+  // Wind speed anomaly
+  if (wind > 15) {
+    const change = ((wind - 5) / 5 * 100).toFixed(1);
+    anomalies.push({
+      title: "Yüksek Rüzgar Hızı Uyarısı",
+      message: `Rüzgar hızı +${change}% arttı\n${locationName}`,
+      type: "warning",
+      icon: "💨",
+      location: location
+    });
+  }
+
+  // Low humidity (fire risk)
+  if (humidity < 30) {
+    const change = ((50 - humidity) / 50 * 100).toFixed(1);
+    anomalies.push({
+      title: "Düşük Nem Uyarısı",
+      message: `Nem -${change}% düştü\n${locationName}'da yüksek yangın riski`,
+      type: "warning",
+      icon: "💧",
+      location: location
+    });
+  }
+
+  return anomalies;
+}
+
+function startPeriodicNotifications(weatherData, location) {
+  // Clear existing interval
+  if (notificationInterval) {
+    clearInterval(notificationInterval);
+  }
+
+  // Generate anomalies from weather data
+  const anomalies = generateWeatherAnomalies(weatherData, location);
+
+  if (anomalies.length === 0) {
+    // If no real anomalies, create a synthetic one for demo
+    anomalies.push({
+      title: "Anormal Sıcaklık Tespit Edildi",
+      message: `Anormal sıcaklık değişimi tespit edildi +82.5%\n${locationName}`,
+      type: "danger",
+      icon: "🌡️",
+      location: location
+    });
+  }
+
+  let notifIndex = 0;
+
+  // Show first notification immediately
+  if (anomalies.length > 0) {
+    const notif = anomalies[notifIndex];
+    showNotification(notif.title, notif.message, notif.type, notif.icon, notif.location);
+    notifIndex = (notifIndex + 1) % anomalies.length;
+  }
+
+  // Show notifications every 5 seconds during simulation
+  notificationInterval = setInterval(() => {
+    if (anomalies.length > 0) {
+      const notif = anomalies[notifIndex];
+      showNotification(notif.title, notif.message, notif.type, notif.icon, notif.location);
+      notifIndex = (notifIndex + 1) % anomalies.length;
+    }
+  }, 5000);
+}
+
+function stopPeriodicNotifications() {
+  if (notificationInterval) {
+    clearInterval(notificationInterval);
+    notificationInterval = null;
+  }
+}
+
+const sliderEl = document.getElementById("sim-slider");
+const sliderLabelEl = document.getElementById("sim-hour");
+resetForecastSlider();
+sliderEl.addEventListener("input", (event) => {
+  stopForecastPlayback();
+  renderForecast(event.target.value);
+});
+
+const clockEl = document.getElementById("clock");
+setInterval(() => {
+  clockEl.innerText = new Date().toLocaleTimeString("tr-TR", { hour12: false });
+}, 1000);
+
+const osm = new layer.Tile({ source: new source.OSM() });
+const satellite = new layer.Tile({
+  source: new source.XYZ({ url: "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}" })
+});
+const topo = new layer.Tile({
+  source: new source.XYZ({ url: "https://{a}.tile.opentopomap.org/{z}/{x}/{y}.png" })
+});
+
+const map = new Map({
+  target: "map",
+  layers: [osm],
+  view: new View({ center: ol.proj.fromLonLat([30.49, 37.05]), zoom: 12 })
+});
+
+document.getElementById("layerSelect").addEventListener("change", (e) => {
+  const value = e.target.value;
+  map.getLayers().setAt(0, value === "satellite" ? satellite : value === "topo" ? topo : osm);
+});
+
+const modeBtn = document.getElementById("modeToggle");
+modeBtn.onclick = () => {
+  const light = document.body.classList.toggle("light");
+  modeBtn.textContent = light ? "🌞 Gündüz" : "🌙 Gece";
+};
+
+document.getElementById("simulateBtn").addEventListener("click", runSimulation);
+
+const tooltip = document.createElement("div");
+tooltip.className = "ol-tooltip";
+tooltip.style.display = "none";
+document.body.appendChild(tooltip);
+map.on("pointermove", (e) => {
+  const feature = map.forEachFeatureAtPixel(e.pixel, (f) => f);
+  if (feature && feature.get("label")) {
+    tooltip.innerText = feature.get("label");
+    tooltip.style.left = `${e.pixel[0] + 15}px`;
+    tooltip.style.top = `${e.pixel[1]}px`;
+    tooltip.style.display = "block";
+  } else {
+    tooltip.style.display = "none";
+  }
+});
+let firefightersCache = [];
+let dronesCache = [];
+
+const fireSource = new source.Vector();
+const fireLayer = new layer.Vector({ source: fireSource });
+map.addLayer(fireLayer);
+
+const fireAnalysisSource = new source.Vector();
+const fireAnalysisLayer = new layer.Vector({ source: fireAnalysisSource, zIndex: 40 });
+map.addLayer(fireAnalysisLayer);
+
+const forecastSource = new source.Vector();
+const forecastLayer = new layer.Vector({ source: forecastSource });
+map.addLayer(forecastLayer);
+
+const ffSource = new source.Vector();
+const ffLayer = new layer.Vector({ source: ffSource });
+map.addLayer(ffLayer);
+
+const droneSource = new source.Vector();
+const droneLayer = new layer.Vector({ source: droneSource });
+map.addLayer(droneLayer);
+
+const windSource = new source.Vector();
+const windLayer = new layer.Vector({ source: windSource });
+map.addLayer(windLayer);
+// === MESH AĞI ===
+const meshSource = new ol.source.Vector();
+const meshLayer = new ol.layer.Vector({ source: meshSource });
+map.addLayer(meshLayer);
+
+function findNodeById(id) {
+  // node ID'leri hem itfaiyeciler hem dronelarda olabilir
+  const allNodes = [...firefightersCache, ...dronesCache];
+  return allNodes.find(n => n.id === id);
+}
+
+function drawMeshLinks(links) {
+  meshSource.clear();
+  const list = Array.isArray(links) ? links : [];
+  const total = list.length;
+  const active = list.filter((l) => l.active).length;
+  document.getElementById("mesh-count").innerText = total;
+  document.getElementById("mesh-active").innerText = active;
+  list.forEach((link) => {
+    const a = findNodeById(link.from);
+    const b = findNodeById(link.to);
+    if (!a || !b) return;
+    const line = new ol.geom.LineString([
+      ol.proj.fromLonLat([a.lon, a.lat]),
+      ol.proj.fromLonLat([b.lon, b.lat])
+    ]);
+    const f = new ol.Feature(line);
+    f.setStyle(new ol.style.Style({
+      stroke: new ol.style.Stroke({
+        color: link.active ? "rgba(34,197,94,0.9)" : "rgba(148,163,184,0.4)",
+        width: link.active ? 2.4 : 1.4,
+        lineDash: link.active ? undefined : [5, 6]
+      })
+    }));
+    meshSource.addFeature(f);
+  });
+}
+
+let firePolygonFeature;
+let pulsePhase = 0;
+
+function setSimStatus(text) {
+  document.getElementById("sim-status").innerText = text;
+}
+
+function resetForecastSlider() {
+  sliderEl.disabled = true;
+  sliderEl.min = 0;
+  sliderEl.max = 0;
+  sliderEl.value = 0;
+  sliderEl.step = 1;
+  sliderLabelEl.innerText = "0";
+}
+
+function stopForecastPlayback() {
+  forecastAutoPlay = false;
+  if (forecastPlaybackTimer) {
+    clearInterval(forecastPlaybackTimer);
+    forecastPlaybackTimer = null;
+  }
+}
+
+function startForecastPlayback() {
+  stopForecastPlayback();
+  if (!forecastGroups.length) return;
+
+  const minHour = Number(sliderEl.min);
+  const maxHour = Number(sliderEl.max);
+  if (!Number.isFinite(minHour) || !Number.isFinite(maxHour) || minHour >= maxHour) {
+    return;
+  }
+
+  forecastAutoPlay = true;
+  if (!Number.isFinite(Number(sliderEl.value))) {
+    renderForecast(minHour);
+  }
+
+  forecastPlaybackTimer = setInterval(() => {
+    if (!forecastAutoPlay || !forecastGroups.length) {
+      stopForecastPlayback();
+      return;
+    }
+    const currentHour = Number(sliderEl.value);
+    if (!Number.isFinite(currentHour)) {
+      renderForecast(minHour);
+      return;
+    }
+    if (currentHour >= maxHour) {
+      stopForecastPlayback();
+      return;
+    }
+    renderForecast(currentHour + 1);
+  }, FORECAST_PLAYBACK_INTERVAL);
+}
+
+function clearForecast() {
+  stopForecastPlayback();
+  forecastSource.clear();
+  forecastGroups = [];
+  resetForecastSlider();
+  if (!simInProgress) setSimStatus("Hazır");
+  fireAnalysisData = null;
+  fireAnalysisSource.clear();
+  updateAnalysisPanel(null);
+}
+
+function renderForecast(targetHour) {
+  if (!forecastGroups.length) {
+    stopForecastPlayback();
+    sliderLabelEl.innerText = "0";
+    setSimStatus("Hazır");
+    forecastSource.clear();
+    fireAnalysisData = null;
+    fireAnalysisSource.clear();
+    updateAnalysisPanel(null);
+    return;
+  }
+
+  const sliderMin = Number(sliderEl.min);
+  const sliderMax = Number(sliderEl.max);
+  const hour = Math.max(sliderMin, Math.min(sliderMax, Number(targetHour) || sliderMin));
+  sliderEl.value = hour;
+  sliderLabelEl.innerText = String(hour);
+  setSimStatus(`Saat +${hour}`);
+
+  forecastSource.clear();
+
+  // Render each hour as a non-overlapping ring with unique color
+  forecastGroups.forEach((entry, idx) => {
+    if (!entry.coords || entry.hour > hour) return;
+
+    // Generate unique color for each hour
+    const maxHour = forecastGroups[forecastGroups.length - 1].hour;
+    const t = entry.hour / Math.max(1, maxHour); // 0 to 1
+    const r = 255;
+    const g = Math.round(80 + 175 * t); // 80 (red-orange) to 255 (yellow)
+    const b = Math.round(20 * (1 - t)); // 20 to 0
+
+    const isCurrentHour = entry.hour === hour;
+    const alpha = isCurrentHour ? 0.6 : 0.4;
+    const fillColor = `rgba(${r},${g},${b},${alpha})`;
+    const strokeColor = `rgba(${r},${Math.max(60, g - 40)},0,0.9)`;
+    const strokeWidth = isCurrentHour ? 2.5 : 1.8;
+
+    let poly;
+    // Create ring geometry (polygon with hole) for hours > 0
+    if (entry.previousPolygon && entry.isRing) {
+      const outerRing = entry.coords.map(([lon, lat]) => ol.proj.fromLonLat([lon, lat]));
+      const innerRing = entry.previousPolygon.map(([lon, lat]) => ol.proj.fromLonLat([lon, lat]));
+      // Reverse inner ring to create a hole
+      innerRing.reverse();
+      poly = new geom.Polygon([outerRing, innerRing]);
+    } else {
+      // Hour 0 or no previous polygon - render as solid polygon
+      const projected = entry.coords.map(([lon, lat]) => ol.proj.fromLonLat([lon, lat]));
+      poly = new geom.Polygon([projected]);
+    }
+
+    const feature = new Feature(poly);
+    feature.setStyle(new style.Style({
+      fill: new style.Fill({ color: fillColor }),
+      stroke: new style.Stroke({ color: strokeColor, width: strokeWidth })
+    }));
+    feature.set("label", `Saat +${entry.hour}`);
+    feature.set("zIndex", entry.hour); // Layer ordering
+    forecastSource.addFeature(feature);
+  });
+
+  const activeEntry = forecastGroups.find((entry) => entry.hour === hour);
+  if (activeEntry && activeEntry.analysis) {
+    fireAnalysisData = activeEntry.analysis;
+    updateAnalysisPanel(activeEntry.analysis);
+    drawFireAnalysis(activeEntry.analysis);
+  } else {
+    fireAnalysisData = null;
+    fireAnalysisSource.clear();
+    updateAnalysisPanel(null);
+  }
+}
+
+function prepareForecast(rawFeatures) {
+  clearForecast();
+  if (!Array.isArray(rawFeatures) || !rawFeatures.length) {
+    setSimStatus("Tahmin verisi yok");
+    suppressAutoAnalysis = false;
+    return;
+  }
+
+  const filtered = rawFeatures
+    .filter((entry) => entry && Array.isArray(entry.coordinates) && entry.coordinates.length > 2)
+    .sort((a, b) => a.hour - b.hour)
+    .map((entry) => ({
+      hour: entry.hour,
+      coords: entry.coordinates,
+      previousPolygon: entry.previousPolygon || null,
+      isRing: entry.isRing || false,
+      stats: entry.stats || {},
+      hourCoords: entry.hourCoordinates || entry.coordinates,
+      analysis: entry.fireAnalysis || null
+    }));
+
+  if (!filtered.length) {
+    setSimStatus("Tahmin verisi yok");
+    suppressAutoAnalysis = false;
+    return;
+  }
+
+  forecastGroups = filtered;
+  sliderEl.disabled = false;
+  sliderEl.min = String(filtered[0].hour);
+  sliderEl.max = String(filtered[filtered.length - 1].hour);
+  sliderEl.step = 1;
+  sliderEl.value = sliderEl.min;
+  sliderLabelEl.innerText = sliderEl.min;
+  suppressAutoAnalysis = false;
+  renderForecast(Number(sliderEl.min));
+  startForecastPlayback();
+}
+
+function computeCentroid(coords) {
+  if (!coords || !coords.length) return { lat: 37.05, lon: 30.49 };
+  let sumLat = 0;
+  let sumLon = 0;
+  coords.forEach(([lat, lon]) => {
+    sumLat += lat;
+    sumLon += lon;
+  });
+  return { lat: sumLat / coords.length, lon: sumLon / coords.length };
+}
+
+function formatLatLon(lat, lon) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+}
+
+function formatDistanceKm(distanceDegrees) {
+  if (!Number.isFinite(distanceDegrees)) return null;
+  const km = distanceDegrees * DEGREE_TO_KM;
+  return `${km.toFixed(2)} km`;
+}
+
+function updateAnalysisPanel(analysis) {
+  const centerEl = document.getElementById("analysis-center");
+  const radiusEl = document.getElementById("analysis-radius");
+  const searchRadiusEl = document.getElementById("analysis-searchradius");
+  const candidateCountEl = document.getElementById("analysis-candidate-count");
+  const bestCellEl = document.getElementById("analysis-bestcell");
+
+  if (!analysis) {
+    centerEl.innerText = "-";
+    radiusEl.innerText = "-";
+    searchRadiusEl.innerText = "-";
+    candidateCountEl.innerText = "-";
+    bestCellEl.innerText = "-";
+    return;
+  }
+
+  const center = analysis.fireCenter;
+  const formattedCenter = center && Number.isFinite(center.lat) && Number.isFinite(center.lon)
+    ? formatLatLon(center.lat, center.lon)
+    : null;
+  centerEl.innerText = formattedCenter ?? "-";
+
+  const fireRadiusText = formatDistanceKm(analysis.fireRadius);
+  radiusEl.innerText = fireRadiusText ?? "-";
+
+  const searchRadiusText = formatDistanceKm(analysis.searchRadius);
+  searchRadiusEl.innerText = searchRadiusText ?? "-";
+
+  const candidates = Array.isArray(analysis.candidates) ? analysis.candidates.length : 0;
+  const totalCells = Array.isArray(analysis.cells) ? analysis.cells.length : null;
+  candidateCountEl.innerText = totalCells ? `${candidates}/${totalCells}` : String(candidates);
+
+  const best = analysis.bestCell;
+  if (best && (Number.isFinite(best.lat) || Number.isFinite(best.lon))) {
+    const label = `${best.id || best.cell_id || "?"} (${formatLatLon(best.lat ?? best.x, best.lon ?? best.y) ?? "-"})`;
+    const risk = Number.isFinite(best.crew_risk) ? ` • Risk ${best.crew_risk.toFixed(2)}` : "";
+    bestCellEl.innerText = `${label}${risk}`;
+  } else {
+    bestCellEl.innerText = "-";
+  }
+}
+
+function drawFireAnalysis(analysis) {
+  fireAnalysisSource.clear();
+  if (!analysis) return;
+
+  const features = [];
+  const center = analysis.fireCenter;
+  if (center && Number.isFinite(center.lat) && Number.isFinite(center.lon)) {
+    const centerPoint = ol.proj.fromLonLat([center.lon, center.lat]);
+    const searchRadiusMeters = Number.isFinite(analysis.searchRadius)
+      ? analysis.searchRadius * DEGREE_TO_KM * 1000
+      : null;
+    const fireRadiusMeters = Number.isFinite(analysis.fireRadius)
+      ? analysis.fireRadius * DEGREE_TO_KM * 1000
+      : null;
+
+    if (fireRadiusMeters && fireRadiusMeters > 0) {
+      const fireCircle = new geom.Circle(centerPoint, fireRadiusMeters);
+      const fireFeature = new Feature(fireCircle);
+      fireFeature.setStyle(new style.Style({
+        fill: new style.Fill({ color: "rgba(250, 204, 21, 0.15)" }),
+        stroke: new style.Stroke({ color: "rgba(252, 211, 77, 0.85)", width: 2 })
+      }));
+      fireFeature.set("label", `Yangın yarıçapı ≈ ${formatDistanceKm(analysis.fireRadius)}`);
+      features.push(fireFeature);
+    }
+
+    if (searchRadiusMeters && searchRadiusMeters > 0) {
+      const searchCircle = new geom.Circle(centerPoint, searchRadiusMeters);
+      const searchFeature = new Feature(searchCircle);
+      searchFeature.setStyle(new style.Style({
+        fill: new style.Fill({ color: "rgba(59, 130, 246, 0.1)" }),
+        stroke: new style.Stroke({ color: "rgba(37, 99, 235, 0.8)", width: 1.6, lineDash: [6, 6] })
+      }));
+      searchFeature.set("label", `Arama yarıçapı ≈ ${formatDistanceKm(analysis.searchRadius)}`);
+      features.push(searchFeature);
+    }
+
+    const centerFeature = new Feature(new geom.Point(centerPoint));
+    centerFeature.setStyle(new style.Style({
+      image: new style.Circle({
+        radius: 5,
+        fill: new style.Fill({ color: "#facc15" }),
+        stroke: new style.Stroke({ color: "#f59e0b", width: 2 })
+      })
+    }));
+    centerFeature.set("label", `Yangın merkezi\n${formatLatLon(center.lat, center.lon) ?? "-"}`);
+    features.push(centerFeature);
+  }
+
+  const best = analysis.bestCell;
+  const bestId = best ? (best.id || best.cell_id) : null;
+  const candidateList = Array.isArray(analysis.candidates) && analysis.candidates.length
+    ? analysis.candidates
+    : (Array.isArray(analysis.cells) ? analysis.cells : []);
+
+  candidateList.forEach((cell) => {
+    const lat = Number.isFinite(cell.lat) ? cell.lat : cell.x;
+    const lon = Number.isFinite(cell.lon) ? cell.lon : cell.y;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const id = cell.id || cell.cell_id || "?";
+    const feature = new Feature(new geom.Point(ol.proj.fromLonLat([lon, lat])));
+    const isBest = bestId && id === bestId;
+    feature.setStyle(new style.Style({
+      image: new style.Circle({
+        radius: isBest ? 8 : 6,
+        fill: new style.Fill({ color: isBest ? "rgba(250, 204, 21, 0.9)" : "rgba(34, 197, 94, 0.8)" }),
+        stroke: new style.Stroke({ color: isBest ? "rgba(217, 119, 6, 1)" : "#0f172a", width: isBest ? 2.2 : 1.6 })
+      })
+    }));
+    const spread = Number.isFinite(cell.spread_prob) ? `Yayılım ${cell.spread_prob.toFixed(2)}` : null;
+    const risk = Number.isFinite(cell.crew_risk) ? `Risk ${cell.crew_risk.toFixed(2)}` : null;
+    const value = Number.isFinite(cell.value_at_risk) ? `Değer ${cell.value_at_risk}` : null;
+    const parts = [`${id}`, formatLatLon(lat, lon) ?? null, spread, risk, value].filter(Boolean);
+    feature.set("label", parts.join(" | "));
+    features.push(feature);
+  });
+
+  if (features.length) {
+    fireAnalysisSource.addFeatures(features);
+  }
+}
+
+async function refreshFireAnalysis() {
+  if (!currentFireArea.length) {
+    fireAnalysisData = null;
+    fireAnalysisSource.clear();
+    updateAnalysisPanel(null);
+    return null;
+  }
+
+  try {
+    const res = await fetch(`${API_URL}/api/fire/analysis`);
+    if (!res.ok) throw new Error(`analysis request failed ${res.status}`);
+    const data = await res.json();
+    fireAnalysisData = data;
+    updateAnalysisPanel(data);
+    drawFireAnalysis(data);
+    return data;
+  } catch (err) {
+    console.error(err);
+    fireAnalysisSource.clear();
+    updateAnalysisPanel(null);
+    return null;
+  }
+}
+
+function updateEnvironmentPanel(payload) {
+  if (!payload) return;
+  const fwiBlock = payload.fwi;
+  if (fwiBlock) {
+    document.getElementById("fwi-value").innerText = fwiBlock.fwi.toFixed(1);
+    document.getElementById("fwi-class").innerText = fwiBlock.class.toUpperCase();
+
+    // Generate FWI-based notification
+    if (fwiBlock.fwi > 20) {
+      const severity = fwiBlock.fwi > 40 ? "AŞIRI" : fwiBlock.fwi > 30 ? "ÇOK YÜKSEK" : "YÜKSEK";
+      const icon = fwiBlock.fwi > 40 ? "🔴" : fwiBlock.fwi > 30 ? "🟠" : "🟡";
+      const loc = payload.lat && payload.lon ? { lat: payload.lat, lon: payload.lon } : null;
+      setTimeout(() => {
+        showNotification(
+          `${severity} Yangın Tehlikesi`,
+          `Yangın Hava İndeksi: ${fwiBlock.fwi.toFixed(1)}\nSınıf: ${fwiBlock.class.toUpperCase()}\n${locationName}`,
+          fwiBlock.fwi > 30 ? "danger" : "warning",
+          icon,
+          loc
+        );
+      }, 2000);
+    }
+  }
+  const slopeDeg = payload.elevation?.slopeDegrees ?? payload.weather?.elevation?.slopeDegrees;
+  if (typeof slopeDeg === "number") {
+    document.getElementById("slope-value").innerText = `${slopeDeg.toFixed(1)}°`;
+  }
+  const summary = payload.weather?.summary;
+  if (summary) {
+    if (typeof summary.wind_direction_10m === "number") {
+      windDeg = summary.wind_direction_10m;
+    }
+    if (typeof summary.wind_speed_10m === "number") {
+      windSpeed = summary.wind_speed_10m;
+    }
+    document.getElementById("wind-dir").innerText = `${Math.round((windDeg + 360) % 360)}°`;
+    document.getElementById("wind-speed").innerText = `${windSpeed.toFixed(1)} m/s`;
+  }
+}
+
+async function refreshEnvironment(force = false) {
+  if (!currentFireArea.length) return environmentData;
+  const now = Date.now();
+  if (!force && now - lastEnvironmentFetch < 5 * 60 * 1000) return environmentData;
+  const { lat, lon } = computeCentroid(currentFireArea);
+  try {
+    const res = await fetch(`${API_URL}/api/environment?lat=${lat}&lon=${lon}`);
+    if (!res.ok) throw new Error("environment request failed");
+    const data = await res.json();
+    environmentData = data;
+    lastEnvironmentFetch = now;
+    updateEnvironmentPanel(data);
+    return data;
+  } catch (err) {
+    console.error(err);
+    if (!simInProgress) setSimStatus("Çevre verisi alınamadı");
+    return null;
+  }
+}
+
+function drawFireArea(coords) {
+  currentFireArea = Array.isArray(coords) ? coords : [];
+  fireSource.clear();
+  fireAnalysisSource.clear();
+  if (!currentFireArea.length) {
+    fireAnalysisData = null;
+    updateAnalysisPanel(null);
+    return;
+  }
+  const lonLat = currentFireArea.map(([lat, lon]) => ol.proj.fromLonLat([lon, lat]));
+  const poly = new geom.Polygon([lonLat]);
+  firePolygonFeature = new Feature(poly);
+  fireSource.addFeature(firePolygonFeature);
+  pulsePhase = 0;
+  animateFireArea();
+}
+
+function animateFireArea() {
+  if (!firePolygonFeature) return;
+  pulsePhase += 0.05;
+  const p = (Math.sin(pulsePhase) + 1) / 2;
+  fireLayer.setStyle(new style.Style({
+    fill: new style.Fill({ color: `rgba(255,${80 + 120 * p},0,${0.3 + 0.3 * p})` }),
+    stroke: new style.Stroke({ color: `rgba(255,60,0,${0.6 + 0.4 * p})`, width: 2 + 2 * p })
+  }));
+  map.render();
+  requestAnimationFrame(animateFireArea);
+}
+
+function drawFirefighters(list) {
+  firefightersCache = list;
+  ffSource.clear();
+  const teamDiv = document.getElementById("team");
+  teamDiv.innerHTML = "";
+  list.forEach((f) => {
+    const baseColor = f.status === "in-danger" ? "#ef4444" : (f.status === "resting" ? "#9ca3af" : "#22c55e");
+    const haloColor = f.status === "in-danger"
+      ? "rgba(239,68,68,0.3)"
+      : (f.status === "resting" ? "rgba(156,163,175,0.25)" : "rgba(34,197,94,0.3)");
+    const pt = new geom.Point(ol.proj.fromLonLat([f.lon, f.lat]));
+    const ft = new Feature(pt);
+    ft.set("label", `${f.name} (${f.status})`);
+    ft.setStyle(new style.Style({
+      image: new style.Circle({
+        radius: 11,
+        fill: new style.Fill({ color: haloColor }),
+        stroke: new style.Stroke({ color: baseColor, width: 2 })
+      }),
+      text: new style.Text({
+        text: "👨‍🚒",
+        font: '18px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif',
+        offsetY: -1
+      })
+    }));
+    ffSource.addFeature(ft);
+    const cls = f.status === "in-danger" ? "danger" : (f.status === "resting" ? "rest" : "active");
+    teamDiv.insertAdjacentHTML("beforeend", `<div class="list-item"><span class="dot ${cls}"></span>${f.name}</div>`);
+  });
+}
+
+function drawDrones(list) {
+  dronesCache = list;
+  droneSource.clear();
+  const div = document.getElementById("drones");
+  div.innerHTML = "";
+  list.forEach((d) => {
+    const pt = new geom.Point(ol.proj.fromLonLat([d.lon, d.lat]));
+    const ft = new Feature(pt);
+    ft.set("label", `${d.name} - ${d.status}`);
+    ft.setStyle(new style.Style({
+      image: new style.Circle({
+        radius: 9,
+        fill: new style.Fill({ color: "rgba(59,130,246,0.25)" }),
+        stroke: new style.Stroke({ color: "#38bdf8", width: 2 })
+      }),
+      text: new style.Text({
+        text: "🚁",
+        font: '18px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif',
+        offsetY: -1
+      })
+    }));
+    droneSource.addFeature(ft);
+    div.insertAdjacentHTML("beforeend", `<div class="list-item"><span class="dot drone"></span>${d.name}</div>`);
+  });
+}
+
+const arrowBase64 = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="#38bdf8" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h18l-4-4m4 4-4 4"/></svg>');
+const arrows = [];
+[[30.46, 37.05], [30.48, 37.07], [30.5, 37.05], [30.52, 37.03]].forEach(([lon, lat]) => {
+  const f = new Feature(new geom.Point(ol.proj.fromLonLat([lon, lat])));
+  f.set("base", [lon, lat]);
+  arrows.push(f);
+  windSource.addFeature(f);
+});
+
+function animateWindArrows() {
+  const rad = (windDeg + 180) * Math.PI / 180;
+  const mv = 0.001 + windSpeed * 0.0001;
+  arrows.forEach((f) => {
+    const [lon, lat] = f.get("base");
+    const t = Date.now() / 1000;
+    const dx = Math.cos(rad) * Math.sin(t + lon * 5) * mv;
+    const dy = Math.sin(rad) * Math.sin(t + lon * 5) * mv;
+    f.setGeometry(new geom.Point(ol.proj.fromLonLat([lon + dx, lat + dy])));
+  });
+  windLayer.setStyle(new style.Style({
+    image: new style.Icon({ src: arrowBase64, rotation: rad, scale: 1.3, opacity: 0.9 })
+  }));
+  map.render();
+  requestAnimationFrame(animateWindArrows);
+}
+
+async function runSimulation() {
+  if (simInProgress) return;
+  if (!currentFireArea.length) {
+    setSimStatus("Yangın alanı yok");
+    return;
+  }
+  simInProgress = true;
+  setSimStatus("Simülasyon başlatılıyor...");
+  clearForecast();
+  stopPeriodicNotifications();
+  suppressAutoAnalysis = true;
+
+  const { lat, lon } = computeCentroid(currentFireArea);
+  // Generate a different alert location nearby
+  const alertLocation = getAlertLocation(lat, lon);
+
+  try {
+    const res = await fetch(`${API_URL}/api/fire/simulation`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat, lon })
+    });
+    if (!res.ok) throw new Error(`simulation failed ${res.status}`);
+    const data = await res.json();
+
+    // Update environment data
+    updateEnvironmentPanel(data);
+
+    // Start periodic notifications with weather anomalies at alert location
+    startPeriodicNotifications(data.weather, alertLocation);
+
+    // Initial notification
+    showNotification(
+      "Simülasyon Başlatıldı",
+      `Yangın yayılma simülasyonu başlatıldı\nKonum: ${locationName}\n${data.meta?.hours || 8} saat izleniyor`,
+      "info",
+      "🔥",
+      alertLocation
+    );
+
+    prepareForecast(data.forecast);
+  } catch (err) {
+    console.error(err);
+    setSimStatus("Simülasyon başarısız");
+    showNotification(
+      "Simülasyon Başarısız",
+      `Simülasyon çalıştırılamadı\nLütfen tekrar deneyin`,
+      "danger",
+      "❌"
+    );
+  } finally {
+    simInProgress = false;
+    suppressAutoAnalysis = false;
+  }
+}
+
+async function loadAll() {
+  const [ffs, fa, dr] = await Promise.all([
+    fetch(`${API_URL}/api/firefighters`).then((r) => r.json()),
+    fetch(`${API_URL}/api/firearea`).then((r) => r.json()),
+    fetch(`${API_URL}/api/drones`).then((r) => r.json())
+  ]);
+  drawFirefighters(ffs);
+  drawFireArea(fa);
+  drawDrones(dr);
+  await refreshEnvironment(true);
+  await refreshFireAnalysis();
+}
+socket.on("mesh:update", drawMeshLinks);
+socket.on("firefighters:init", drawFirefighters);
+socket.on("firefighters:update", drawFirefighters);
+socket.on("firearea:init", (coords) => {
+  drawFireArea(coords);
+  refreshEnvironment(true);
+  if (!suppressAutoAnalysis) {
+    refreshFireAnalysis();
+  }
+});
+socket.on("firearea:update", (coords) => {
+  drawFireArea(coords);
+  refreshEnvironment(true);
+  if (!suppressAutoAnalysis) {
+    refreshFireAnalysis();
+  }
+});
+socket.on("drones:init", drawDrones);
+socket.on("drones:update", drawDrones);
+socket.on("fire:forecast", prepareForecast);
+
+loadAll();
+animateWindArrows();
+</script>
+
+</body>
+</html>
